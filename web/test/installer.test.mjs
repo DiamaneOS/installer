@@ -11,7 +11,7 @@ import {
     DEVICES, PackageError, SCRIPT, canonical, command, installSteps, lockAllowed, readPackage, restartHint,
     scriptCommands, scriptSteps, supported, withAvbFooter,
 } from "../js/package.js";
-import { FACTORY_SIGNER, RELEASES, ReleaseError, downloadRelease, parseSignature } from "../js/release.js";
+import { FACTORY_SIGNERS, RELEASES, ReleaseError, downloadRelease, parseSignature } from "../js/release.js";
 import { Sha256 } from "../js/sha256.js";
 import { Sha512 } from "../js/sha512.js";
 
@@ -912,7 +912,7 @@ async function releaseHost(changes = {}) {
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     return { base: `http://127.0.0.1:${server.address().port}`, requests, close: () => server.close(),
-        signer: readFileSync(new URL("allowed_signers", directory), "utf8") };
+        signers: readFileSync(new URL("allowed_signers", directory), "utf8").trim().split("\n") };
 }
 
 // As in the browser: the installer's own SHA-256 and SHA-512.
@@ -922,7 +922,10 @@ async function digest(blob, algorithm) {
 }
 
 test("a release download is used only once its signature by the factory key checks out", async () => {
-    assert.equal(FACTORY_SIGNER, COMMANDS.factory_signer);
+    // The current key as the tools pin it, then only keys the tools name as earlier ones.
+    assert.equal(FACTORY_SIGNERS[0], COMMANDS.factory_signer);
+    assert.ok(FACTORY_SIGNERS.slice(1).every((line) => COMMANDS.previous_factory_signers.includes(line)));
+    assert.equal(new Set(FACTORY_SIGNERS).size, FACTORY_SIGNERS.length);
     const release = (name) => readFileSync(new URL(`./fixture-release/${name}`, import.meta.url));
     // A channel file that names another device than the one asked for.
     const host = await releaseHost({ "FP5-stable": release("FP6-stable") });
@@ -936,23 +939,50 @@ test("a release download is used only once its signature by the factory key chec
         assert.deepEqual(pkg.steps.map(command), expected("fixture-relock"));
         assert.ok(!files.has("super.img"));
         // Another key, another namespace, or another device's channel.
-        await assert.rejects(downloadRelease("FP6", digest, () => {}, { ...host, signer: FACTORY_SIGNER }),
+        await assert.rejects(downloadRelease("FP6", digest, () => {}, { ...host, signers: FACTORY_SIGNERS }),
             /not signed with DiamaneOS's factory key/);
         const signature = release("FP6-factory-2026101700.zip.sig").toString();
-        assert.throws(() => parseSignature(signature, host.signer, "file"), ReleaseError);
+        assert.throws(() => parseSignature(signature, host.signers, "file"), ReleaseError);
+        // The P-521 signature needs the P-521 key: the Ed25519 key alone refuses it.
+        assert.equal(parseSignature(signature, host.signers).type, "ecdsa-sha2-nistp521");
+        assert.throws(() => parseSignature(signature, host.signers.slice(1)), /not signed with DiamaneOS's factory key/);
         await assert.rejects(downloadRelease("FP5", digest, () => {}, host), /no stable release/);
     } finally {
         host.close();
     }
-    // A changed byte anywhere in the ZIP fails the signature before the ZIP is read.
+    // A release signed with the Ed25519 key before the P-521 one checks out while that key is listed.
+    const earlier = release("FP6-factory-2026101700.zip.ed25519.sig");
+    const before = await releaseHost({ "FP6-factory-2026101700.zip.sig": earlier });
+    try {
+        assert.equal((await downloadRelease("FP6", digest, () => {}, before)).version, "2026101700");
+        await assert.rejects(downloadRelease("FP6", digest, () => {}, { ...before, signers: before.signers.slice(0, 1) }),
+            /not signed with DiamaneOS's factory key/);
+    } finally {
+        before.close();
+    }
+    // A changed byte anywhere in the ZIP fails either signature before the ZIP is read.
     const zip = release("FP6-factory-2026101700.zip");
     const changed = Buffer.from(zip);
     changed[zip.length - 30] ^= 1;
-    const tampered = await releaseHost({ "FP6-factory-2026101700.zip": changed });
+    for (const sig of [release("FP6-factory-2026101700.zip.sig"), earlier]) {
+        const tampered = await releaseHost({ "FP6-factory-2026101700.zip": changed, "FP6-factory-2026101700.zip.sig": sig });
+        try {
+            await assert.rejects(downloadRelease("FP6", digest, () => {}, tampered), /signature is not valid/);
+        } finally {
+            tampered.close();
+        }
+    }
+    // A P-521 signature with a changed r or s value fails too.
+    const text = release("FP6-factory-2026101700.zip.sig").toString();
+    const lines = text.trim().split("\n");
+    const blob = Buffer.from(lines.slice(1, -1).join(""), "base64");
+    blob[blob.length - 5] ^= 1;
+    const forged = [lines[0], ...blob.toString("base64").match(/.{1,70}/g), lines.at(-1)].join("\n") + "\n";
+    const bad = await releaseHost({ "FP6-factory-2026101700.zip.sig": Buffer.from(forged) });
     try {
-        await assert.rejects(downloadRelease("FP6", digest, () => {}, tampered), /signature is not valid/);
+        await assert.rejects(downloadRelease("FP6", digest, () => {}, bad), ReleaseError);
     } finally {
-        tampered.close();
+        bad.close();
     }
 });
 

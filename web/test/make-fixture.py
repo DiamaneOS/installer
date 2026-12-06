@@ -5,7 +5,8 @@ fixture/ is a test build: it carries the public test key and installs it only
 for a lock on request. fixture-relock/ installs an AVB key and stops in the
 bootloader for the lock. fixture-release/ is a release as the release host
 serves it: the channel file, the factory ZIP and its signature by a throwaway
-factory key, which allowed_signers names. Run it again after flash_all.py in
+P-521 factory key, which allowed_signers names first. The Ed25519 key after it
+signs the same ZIP as .ed25519.sig, as a release from before the P-521 key. Run it again after flash_all.py in
 diamaneos-tools changes:
     python3 -B web/test/make-fixture.py ~/path/to/diamaneos-tools
 """
@@ -102,15 +103,23 @@ def release(out, images):
                         output.writestr(info, path.read_bytes())
         finally:
             zipfile.ZIP64_LIMIT = limit
-        key = temp / 'factory'
         run = lambda *args, **kw: subprocess.run(args, check=True, capture_output=True, **kw)  # noqa: E731
-        run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'fixture', '-f', str(key))
-        run('ssh-keygen', '-Y', 'sign', '-f', str(key), '-n', 'factory images', str(archive))
-        signer = 'fixture ' + ' '.join(key.with_suffix('.pub').read_text().split()[:2])
-        (out / 'allowed_signers').write_text(signer + '\n')
-        with archive.open('rb') as data:
-            run('ssh-keygen', '-Y', 'verify', '-f', str(out / 'allowed_signers'), '-I', 'fixture', '-n',
-                'factory images', '-s', f'{archive}.sig', stdin=data)
+        signers = []
+        for kind, bits, suffix in (('ecdsa', '521', '.sig'), ('ed25519', '256', '.ed25519.sig')):
+            key = temp / kind
+            run('ssh-keygen', '-q', '-t', kind, '-b', bits, '-N', '', '-C', 'fixture', '-f', str(key))
+            signature = temp / 'signed'
+            shutil.copyfile(archive, signature)
+            run('ssh-keygen', '-Y', 'sign', '-f', str(key), '-n', 'factory images', str(signature))
+            shutil.copyfile(f'{signature}.sig', f'{archive}{suffix}')
+            for name in (signature, pathlib.Path(f'{signature}.sig')):
+                name.unlink()
+            signers.append('fixture ' + ' '.join(key.with_suffix('.pub').read_text().split()[:2]))
+        (out / 'allowed_signers').write_text(''.join(line + '\n' for line in signers))
+        for suffix in ('.sig', '.ed25519.sig'):
+            with archive.open('rb') as data:
+                run('ssh-keygen', '-Y', 'verify', '-f', str(out / 'allowed_signers'), '-I', 'fixture', '-n',
+                    'factory images', '-s', f'{archive}{suffix}', stdin=data)
     (out / 'FP6-stable').write_text(f'{RELEASE["build_number"]} {RELEASE["build_datetime"]} FP6 stable\n')
 
 
@@ -118,7 +127,7 @@ def main():
     images = {name: f'fixture {name}\n'.encode() for name in IMAGES}
     commit = subprocess.run(['git', '-C', str(TOOLS), 'rev-parse', 'HEAD'], capture_output=True, text=True,
                             check=True).stdout.strip()
-    signer = json.loads((TOOLS / 'config/release-keys.json').read_text())['factory_signer']
+    pins = json.loads((TOOLS / 'config/release-keys.json').read_text())
     relock = {**images, 'vbmeta.img': vbmeta(KEY), 'avb_pkmd.bin': KEY}
     test = write(TEST / 'fixture', {
         'signing': 'public-test-keys', 'never_lock': True, 'avb_custom_key': {'file': 'avb_pkmd.bin'},
@@ -126,7 +135,8 @@ def main():
     }, {**images, 'vbmeta.img': vbmeta(TEST_KEY), 'avb_pkmd.bin': TEST_KEY})
     expected = {
         'tools': commit,
-        'factory_signer': signer,
+        'factory_signer': pins['factory_signer'],
+        'previous_factory_signers': pins['previous_factory_signers'],
         'fixture': flash_all.commands(test),
         # The test build's install when its lock is confirmed.
         'fixture-lock': flash_all.commands(test, lock=True),
@@ -136,7 +146,7 @@ def main():
     }
     release(TEST / 'fixture-release', relock)
     # One command per line, so a change shows up as a short diff.
-    text = ',\n'.join(f'  {json.dumps(key)}: ' + (json.dumps(value) if isinstance(value, str) else
+    text = ',\n'.join(f'  {json.dumps(key)}: ' + (json.dumps(value) if isinstance(value, str) or not value else
                        '[\n' + ',\n'.join('    ' + json.dumps(c) for c in value) + '\n  ]')
                        for key, value in expected.items())
     (TEST / 'flash-all-commands.json').write_text('{\n' + text + '\n}\n')

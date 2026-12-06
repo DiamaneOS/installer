@@ -4,8 +4,8 @@
 Browsers allow WebUSB on http://localhost, so no certificate is needed.
 --releases DIR also serves DIR as the release host on the next port, with the
 release host's cross-origin headers, and points the page at it. DIR holds the
-channel file, the factory ZIP, its signature and the allowed_signers line of the
-key that made it (test/fixture-release, for example).
+channel file, the factory ZIP, its signature and the allowed_signers lines of the
+keys the page accepts in place of the factory keys (test/fixture-release, for example).
 """
 import argparse
 import functools
@@ -47,7 +47,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         url, signer = self.releases
         text = (ROOT / 'js/release.js').read_text().replace(f'"{RELEASES}"', f'"{url}"')
-        text = re.sub(r'FACTORY_SIGNER = "[^"]*"', f'FACTORY_SIGNER = "{signer}"', text)
+        lines = ''.join(f'\n    "{line}",' for line in signer.splitlines())
+        text = re.sub(r'FACTORY_SIGNERS = \[[^\]]*\]', lambda _: f'FACTORY_SIGNERS = [{lines}\n]', text)
         body = text.encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/javascript')

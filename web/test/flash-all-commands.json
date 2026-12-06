@@ -1,6 +1,7 @@
 {
-  "tools": "188cdd6af2cbd5d2a2e3bbd8b11f29961f41e1f2",
+  "tools": "59b5c4c9ba41cd9890039bba0d5a92c5e3b27227",
   "factory_signer": "diamaneos ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB+N9xKoysBkgXsI9di16Bamn6d2wIULS5SfJazATsZ0",
+  "previous_factory_signers": [],
   "fixture": [
     ["flash", "abl_a", "abl.elf"],
     ["flash", "abl_b", "abl.elf"],

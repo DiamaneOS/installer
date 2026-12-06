@@ -8,8 +8,11 @@ import { RECORD, SCRIPT, SUMS, usedFiles } from "./package.js";
 
 export const RELEASES = "https://releases.diamaneos.de";
 export const CHANNEL = "stable";
-// The factory key, as diamaneos-tools pins it in config/release-keys.json.
-export const FACTORY_SIGNER = "diamaneos ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB+N9xKoysBkgXsI9di16Bamn6d2wIULS5SfJazATsZ0";
+// The factory keys as allowed_signers lines: the current one, as diamaneos-tools pins it in
+// config/release-keys.json, then the one before it until a release signed with the current one is stable.
+export const FACTORY_SIGNERS = [
+    "diamaneos ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB+N9xKoysBkgXsI9di16Bamn6d2wIULS5SfJazATsZ0",
+];
 export const NAMESPACE = "factory images";
 
 const FETCH = { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" };
@@ -90,17 +93,33 @@ function concat(...parts) {
     return out;
 }
 
-// The Ed25519 key of an allowed_signers line: "<identity> ssh-ed25519 <key>".
+const KEY_TYPES = ["ecdsa-sha2-nistp521", "ssh-ed25519"];
+
+// The type and key blob of an allowed_signers line: "<identity> <type> <key>".
 function signerKey(signer) {
     const fields = signer.trim().split(/\s+/);
-    if (fields.length !== 3 || fields[1] !== "ssh-ed25519") {
-        throw new ReleaseError("The factory key is not an Ed25519 key.");
+    if (fields.length !== 3 || !KEY_TYPES.includes(fields[1])) {
+        throw new ReleaseError("The factory key is not a P-521 or Ed25519 key.");
     }
-    return base64(fields[2]);
+    return { type: fields[1], blob: base64(fields[2]) };
 }
 
-// An armored SSH signature (OpenSSH PROTOCOL.sshsig) by signer in namespace.
-export function parseSignature(text, signer = FACTORY_SIGNER, namespace = NAMESPACE) {
+// An SSH mpint of an ECDSA signature as the fixed size WebCrypto takes.
+function scalar(bytes, size) {
+    let at = 0;
+    while (at < bytes.length && bytes[at] === 0) {
+        at++;
+    }
+    if (bytes.length - at > size || (bytes.length > 0 && bytes[0] & 0x80)) {
+        throw new ReleaseError("The release signature is malformed.");
+    }
+    const out = new Uint8Array(size);
+    out.set(bytes.subarray(at), size - (bytes.length - at));
+    return out;
+}
+
+// An armored SSH signature (OpenSSH PROTOCOL.sshsig) by one of the signers, in namespace.
+export function parseSignature(text, signers = FACTORY_SIGNERS, namespace = NAMESPACE) {
     const lines = text.trim().split(/\r?\n/);
     if (lines.length < 3 || lines[0] !== BEGIN || lines.at(-1) !== END) {
         throw new ReleaseError("The release signature is malformed.");
@@ -113,22 +132,38 @@ export function parseSignature(text, signer = FACTORY_SIGNER, namespace = NAMESP
     const signed = { namespace: blob.text(), reserved: blob.string(), hash: blob.text() };
     const signature = wire(blob.string());
     blob.end();
-    if (!same(publicKey, signerKey(signer))) {
+    const signer = signers.map(signerKey).find((candidate) => same(publicKey, candidate.blob));
+    if (signer === undefined) {
         throw new ReleaseError("The release is not signed with DiamaneOS's factory key. Do not install it.");
     }
     if (signed.namespace !== namespace || !["sha256", "sha512"].includes(signed.hash)) {
         throw new ReleaseError("The release signature is not one for factory images.");
     }
     const key = wire(publicKey);
-    if (key.text() !== "ssh-ed25519" || signature.text() !== "ssh-ed25519") {
-        throw new ReleaseError("The release signature is not an Ed25519 signature.");
+    if (key.text() !== signer.type || signature.text() !== signer.type) {
+        throw new ReleaseError("The release signature is not one by the factory key.");
     }
-    const result = { ...signed, key: key.string(), signature: signature.string() };
+    let result;
+    if (signer.type === "ssh-ed25519") {
+        result = { ...signed, type: signer.type, key: key.string(), signature: signature.string() };
+        if (result.key.length !== 32 || result.signature.length !== 64) {
+            throw new ReleaseError("The release signature is malformed.");
+        }
+    } else {
+        // RFC 5656: the curve name and the uncompressed point, then the signature's r and s.
+        const curve = key.text();
+        const point = key.string();
+        const pair = wire(signature.string());
+        const r = scalar(pair.string(), 66);
+        const s = scalar(pair.string(), 66);
+        pair.end();
+        if (curve !== "nistp521" || point.length !== 133 || point[0] !== 4) {
+            throw new ReleaseError("The release signature is malformed.");
+        }
+        result = { ...signed, type: signer.type, key: point, signature: concat(r, s) };
+    }
     key.end();
     signature.end();
-    if (result.key.length !== 32 || result.signature.length !== 64) {
-        throw new ReleaseError("The release signature is malformed.");
-    }
     return result;
 }
 
@@ -137,13 +172,16 @@ export async function verifySignature(signature, digest) {
     const hash = Uint8Array.from(digest.match(/../g), (pair) => parseInt(pair, 16));
     const data = concat(ascii("SSHSIG"), string(ascii(signature.namespace)), string(signature.reserved),
         string(ascii(signature.hash)), string(hash));
+    // OpenSSH signs with SHA-512 on P-521 (RFC 5656).
+    const [algorithm, check] = signature.type === "ssh-ed25519" ? [{ name: "Ed25519" }, { name: "Ed25519" }]
+        : [{ name: "ECDSA", namedCurve: "P-521" }, { name: "ECDSA", hash: "SHA-512" }];
     let key;
     try {
-        key = await crypto.subtle.importKey("raw", signature.key, { name: "Ed25519" }, false, ["verify"]);
+        key = await crypto.subtle.importKey("raw", signature.key, algorithm, false, ["verify"]);
     } catch {
-        throw new ReleaseError("This browser cannot check Ed25519 signatures. Update it and try again.");
+        throw new ReleaseError("This browser cannot check the release signature. Update it and try again.");
     }
-    if (!(await crypto.subtle.verify({ name: "Ed25519" }, key, signature.signature, data))) {
+    if (!(await crypto.subtle.verify(check, key, signature.signature, data))) {
         throw new ReleaseError("The release signature is not valid. Do not install this download.");
     }
 }
@@ -357,12 +395,12 @@ export async function latestVersion(product, options = {}) {
 // folder would give them, once the signature over the whole ZIP checks out.
 // digest(blob, algorithm, onProgress) resolves to the hex digest of a Blob.
 export async function downloadRelease(product, digest, onProgress = () => {}, options = {}) {
-    const { base = RELEASES, signer = FACTORY_SIGNER, fetcher = fetch } = options;
+    const { base = RELEASES, signers = FACTORY_SIGNERS, fetcher = fetch } = options;
     onProgress("Finding the latest release");
     const version = await latestVersion(product, options);
     const top = `${product}-factory-${version}`;
     const sig = await get(`${base}/${top}.zip.sig`, "The release signature", fetcher);
-    const signature = parseSignature(await small(sig, "The release signature"), signer);
+    const signature = parseSignature(await small(sig, "The release signature"), signers);
     const response = await get(`${base}/${top}.zip`, `${top}.zip`, fetcher);
     const length = Number(response.headers.get("Content-Length")) || 0;
     const zip = await read(response.body ?? new Blob().stream(), LARGEST, `${top}.zip`,

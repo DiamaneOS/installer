@@ -35,9 +35,11 @@ As GrapheneOS's installer, it reads the channel file, then the factory ZIP.
 
 - `<product>-stable` holds the line the Updater reads. Its first field is the build number.
 - It fetches `<product>-factory-<build number>.zip.sig` and the ZIP without cookies or referrer.
-- Before it reads the ZIP, it checks the ZIP's SSH signature: the factory key in `js/release.js`,
-  as the tools pin it in `config/release-keys.json`, and the namespace `factory images`.
-  - Ed25519 comes from WebCrypto. The SHA-512 of the ZIP comes from the hash worker.
+- Before it reads the ZIP, it checks the ZIP's SSH signature: the factory keys in `js/release.js`,
+  as the tools pin them in `config/release-keys.json`, and the namespace `factory images`.
+  - The current key comes first. The key before it stays until a release signed with the current
+    one reaches the Stable channel.
+  - P-521 and Ed25519 come from WebCrypto. The SHA-512 of the ZIP comes from the hash worker.
 - Then it unpacks only the files the install uses from the ZIP's one directory,
   `<product>-factory-<build number>/`, and checks them against `SHA256SUMS` like a folder.
 - It refuses a ZIP whose `build.json` names another product or build number than the channel
@@ -215,14 +217,15 @@ No analytics, fonts or files from other hosts. [Hosting](hosting.md) describes h
   Browsers allow WebUSB on localhost without a certificate.
 - `--releases web/test/fixture-release` also serves that folder as the release host on the next
   port, with its cross-origin headers. The page it serves takes that host and the folder's
-  `allowed_signers` key instead of the real ones.
+  `allowed_signers` keys instead of the real ones.
 - `node --test web/test/installer.test.mjs` runs the tests. They need no phone.
 - `test/fixture` is a test build with its public test key, locked only on request.
   `test/fixture-relock` installs a key and stops for the lock.
 - `test/flash-all-commands.json` holds the steps `flash_all.commands()` returns for each, those of
-  the test build's lock, and the factory key the tools pin.
-- `test/fixture-release` is the lockable set as a release, signed with a throwaway key that
-  `allowed_signers` names. Its ZIP has the ZIP64 records of a ZIP larger than 4 GiB.
+  the test build's lock, and the factory keys the tools pin.
+- `test/fixture-release` is the lockable set as a release, signed with a throwaway P-521 key that
+  `allowed_signers` names first. `.ed25519.sig` signs it with the throwaway Ed25519 key after it.
+  Its ZIP has the ZIP64 records of a ZIP larger than 4 GiB.
 - After a change to `flash_all.py` in the tools, run `python3 -B web/test/make-fixture.py <tools
   checkout>` and the tests again.
 
