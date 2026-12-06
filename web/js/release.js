@@ -11,6 +11,7 @@ export const CHANNEL = "stable";
 // The factory keys as allowed_signers lines: the current one, as diamaneos-tools pins it in
 // config/release-keys.json, then the one before it until a release signed with the current one is stable.
 export const FACTORY_SIGNERS = [
+    "diamaneos ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBACmJiiZP4pfW69if2vZD+cF+mjSCsiL0o7WS97l6zzdqCr7WbyJxOIZq26UF1Fuhg2ZhkoelFwuTjMu7bDDk82l3QGz5MzhsivtpLaFALYYMV9V1r6pdsXziJCv8gAIb7oKoKEAqysvvEHnkyPGeTG3pR1W5CXDPvi2/W2drUQbzb9WLw==",
     "diamaneos ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB+N9xKoysBkgXsI9di16Bamn6d2wIULS5SfJazATsZ0",
 ];
 export const NAMESPACE = "factory images";
