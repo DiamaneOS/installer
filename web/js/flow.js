@@ -10,7 +10,9 @@ import {
 // to send, with transfers every few ms. Other commands answer within seconds.
 // Unlocking and locking may wait for the user's choice on the phone. After a
 // lock the phone may start Android instead of returning to the bootloader.
-export const SECONDS = { flash: 60, command: 30, confirm: 300, back: 120 };
+// After lock_critical the recovery wipes the phone first, then restarts into
+// the bootloader by itself, so that return gets longer.
+export const SECONDS = { flash: 60, command: 30, confirm: 300, back: 120, wipe: 300 };
 
 const CONFIRM_LOCK = "On the phone, choose to lock with the volume buttons and press Power.";
 const LOCK_AGAIN = "It cannot be locked now. Install again, then lock straight after.";
@@ -543,8 +545,11 @@ export class Flow {
     }
 
     // The first of the stock relock order's two locks. Android must not start
-    // between them, so the phone has to come back to the bootloader. Otherwise
-    // the bootloader stays unlocked. Resolves to the phone's state once it is back.
+    // between them, so the phone has to come back to the bootloader. The
+    // request in the set's misc.img makes the recovery restart into the
+    // bootloader after its wipe, with no keys held. If the phone does not come
+    // back, for example because Android started, the bootloader stays
+    // unlocked. Resolves to the phone's state once it is back.
     async lockCritical(pkg) {
         this.#lockStart(pkg, "critical");
         const record = pkg.record;
@@ -554,9 +559,8 @@ export class Flow {
         this.#installed = null;
         if (state.critical) {
             await this.#lockCommand("flashing lock_critical");
-            const back = await this.#ui.reconnect(`${CONFIRM_LOCK} It erases all data and restarts. `
-                + `${bootHint(record.product)}, so that it returns to Fastboot Mode. Android must not start before `
-                + "the bootloader is locked.", this.#seconds.confirm, this.#seconds.back);
+            const back = await this.#ui.reconnect(`${CONFIRM_LOCK} It erases all data and comes back to `
+                + "Fastboot Mode by itself. Android must not start before the bootloader is locked.", this.#seconds.confirm, this.#seconds.wipe);
             if (back !== true) {
                 throw new PhoneError((back === false
                     ? "The phone did not restart, so the lock of the critical partitions was not confirmed."

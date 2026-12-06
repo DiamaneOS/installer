@@ -628,8 +628,11 @@ test("the critical partitions are locked first, then the bootloader once the pho
     assert.equal((await flow.lockCritical(pkg)).critical, false);
     // Still unlocked and unlocking allowed before the lock, and the critical partitions locked once back.
     assert.deepEqual(fake.sent.slice(sent), [...LOCK_CHECKS, "flashing lock_critical", ...LOCK_CHECKS]);
-    assert.match(asked[0].message, new RegExp(`Hold ${DEVICES.FP6.boot} while it restarts.*Android must not start`));
-    assert.equal(asked[0].back, SECONDS.back);
+    // The request in misc.img brings the phone back after the wipe: no keys to hold, and time for the wipe.
+    assert.match(asked[0].message, /comes back to Fastboot Mode by itself.*Android must not start/);
+    assert.doesNotMatch(asked[0].message, /Hold/);
+    assert.equal(asked[0].back, SECONDS.wipe);
+    assert.ok(SECONDS.wipe > SECONDS.back);
     assert.equal(flow.lockStep(pkg), "bootloader");
     // The last lock does not wait for the phone to come back: it erases itself and starts the OS.
     sent = fake.sent.length;

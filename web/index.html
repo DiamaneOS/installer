@@ -286,9 +286,10 @@
                     <li>Press Lock critical partitions. The installer checks that the bootloader is still
                     unlocked and that the phone allows unlocking. On the phone, choose to lock with the volume
                     buttons and press Power. The phone erases all data and restarts.</li>
-                    <li>Hold the bootloader keys while it restarts, so that it returns to Fastboot Mode. Android
-                    must not start before the bootloader is locked. If the phone does not return, the installer
-                    stops and leaves the bootloader unlocked.</li>
+                    <li>The phone comes back to Fastboot Mode by itself. Android must not start before the
+                    bootloader is locked. If Android starts instead, the installer stops and leaves the bootloader
+                    unlocked. Do not lock it then: start the phone in Fastboot Mode, install again and lock
+                    straight after.</li>
                     <li>Once the phone is back, the installer checks that the critical partitions are locked and
                     that the phone still allows unlocking. Then press Lock bootloader and confirm on the phone
                     the same way.</li>

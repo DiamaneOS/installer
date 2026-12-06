@@ -111,8 +111,9 @@ Two buttons lock it, each enabled only when its turn comes.
 2. Checks that the phone reports the set's product, is in the bootloader, still unlocked, reports
    its critical lock state, and that `flashing get_unlock_ability` reports 1.
 3. Sends `fastboot flashing lock_critical`, once, after the user's click. The user confirms on the
-   phone and holds the key `DEVICES` names while it restarts.
-4. Waits for the phone to come back to the bootloader. If it is not back within two minutes, for
+   phone. The recovery wipes the phone, finds the request the set's `misc.img` carries and restarts
+   into the bootloader by itself.
+4. Waits for the phone to come back to the bootloader. If it is not back within five minutes, for
    example because Android started, the installer stops and leaves the bootloader unlocked.
 5. Checks the phone again as in step 2, and that the critical partitions are now locked.
 

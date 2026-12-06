@@ -10,7 +10,7 @@ set "PSModulePath=%SystemRoot%\system32\WindowsPowerShell\v1.0\Modules"
 cd /d "%~dp0"
 
 where fastboot >nul 2>&1 || (echo fastboot is not installed ^(Android platform-tools^). & exit /b 1)
-fastboot getvar product 2>&1 | findstr /r /c:"product: *FP6" | findstr /v /r /c:"product: *FP6[0-9A-Za-z_.]" /c:"product: *FP6-" >nul || (echo This image set is for the Fairphone 6 ^(FP6^). Connect that phone in fastboot mode. & exit /b 1)
+fastboot getvar product 2>&1 | findstr /r /c:"product: *FP6" | findstr /v /r /c:"product: *FP6[0-9A-Za-z_.]" /c:"product: *FP6-" >nul || fastboot getvar product 2>&1 | findstr /r /c:"product: *FP6_US" | findstr /v /r /c:"product: *FP6_US[0-9A-Za-z_.]" /c:"product: *FP6_US-" >nul || (echo This image set is for the Fairphone 6 ^(FP6 or FP6_US^). Connect that phone in fastboot mode. & exit /b 1)
 fastboot getvar is-userspace 2>&1 | findstr /r /c:"is-userspace: *no" | findstr /v /r /c:"is-userspace: *no[0-9A-Za-z_.]" /c:"is-userspace: *no-" >nul || (echo The phone is in fastbootd. Run 'fastboot reboot bootloader' and start again. & exit /b 1)
 fastboot getvar unlocked 2>&1 | findstr /r /c:"unlocked: *yes" | findstr /v /r /c:"unlocked: *yes[0-9A-Za-z_.]" /c:"unlocked: *yes-" >nul || (echo The bootloader is locked. Unlock it as https://diamaneos.de/install/cli/ describes, then start again. & exit /b 1)
 fastboot oem device-info 2>&1 | findstr /c:"Device critical unlocked: true" >nul || (echo The critical partitions are locked, and the firmware is written to them. Run 'fastboot flashing unlock_critical' as https://diamaneos.de/install/cli/ describes ^(it erases the phone^), then start again. & exit /b 1)
@@ -27,7 +27,7 @@ echo This erases all data on the phone.
 echo It writes Fairphone's FP6.QREL.16.111.0 firmware first. Do not run it on a phone that already runs a newer Fairphone release.
 echo The phone restarts into fastbootd for the system partitions, then back into the bootloader.
 echo This build is signed with public test keys: keep the bootloader unlocked while it is installed.
-echo To lock it anyway, run the script with the argument lock. It warns and asks first.
+if not "%lock%"=="yes" echo To lock it anyway, run the script with the argument lock. It warns and asks first.
 fastboot flash abl_a abl.elf || exit /b 1
 fastboot flash abl_b abl.elf || exit /b 1
 fastboot flash logfs logfs_ufs_8mb.bin || exit /b 1
@@ -59,8 +59,8 @@ fastboot --set-active=a || exit /b 1
 call :checkslot a || exit /b 1
 fastboot reboot-bootloader || exit /b 1
 echo WARNING: this build is signed with the public test keys, which anyone can download. A phone locked with it accepts any image or update signed with them, so the lock does not protect it. Lock it only for a test. Then unlock it again. To keep the phone locked, install a release or a build signed with your own keys.
-echo If the phone ran a locked build before, first run fastboot oem reset-rollback, or the test build will not start once locked. Keep OEM unlocking on in the setup, so that you can unlock the phone again.
-echo To lock, first check that fastboot flashing get_unlock_ability reports 1, or stop there. Then run fastboot flashing lock_critical and confirm on the phone. It wipes the phone and restarts. Hold Volume down while it restarts, so that it comes back to the bootloader: Android must not start before the second lock. Then fastboot flashing get_unlock_ability must report 1 again, or stop there. Then run fastboot flashing lock and confirm on the phone.
+echo Keep OEM unlocking on in the setup, so that you can unlock the phone again.
+echo To lock, first check that fastboot flashing get_unlock_ability reports 1, or stop there. Then run fastboot flashing lock_critical and confirm on the phone. It wipes the phone and comes back to the bootloader by itself. Then fastboot flashing get_unlock_ability must report 1 again, or stop there. Then run fastboot flashing lock and confirm on the phone. If Android starts after lock_critical instead, do not lock: start the bootloader and install again.
 exit /b 0
 :unlocked
 fastboot --set-active=a || exit /b 1
@@ -84,6 +84,7 @@ goto waitfor_poll
 
 :confirm
 echo WARNING: this build is signed with the public test keys, which anyone can download. A phone locked with it accepts any image or update signed with them, so the lock does not protect it. Lock it only for a test. Then unlock it again. To keep the phone locked, install a release or a build signed with your own keys.
+echo If the phone ran a locked build before, answer no, run fastboot oem reset-rollback, then run the script again. Otherwise the test build will not start once locked.
 setlocal EnableDelayedExpansion
 set "answer="
 set /p "answer=Type yes to install the public test key, so that you can lock the bootloader after the install: "
