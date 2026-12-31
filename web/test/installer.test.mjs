@@ -442,10 +442,10 @@ test("only a supported phone that matches the image set is unlocked or installed
     const pkg = await fixturePackage("fixture-relock");
     const other = new FakeDevice();
     other.product = "FP5";
-    await assert.rejects(new Flow(other, restarting(other)).install(pkg), new RegExp(`for the ${DEVICES.FP6.name}`));
+    await assert.rejects(new Flow(other, restarting(other)).install(pkg), (error) => error.message.includes(`for the ${DEVICES.FP6.name}.`));
     assert.deepEqual(other.sent, ["getvar:product"]);
     assert.deepEqual(other.events, []);
-    // A US Fairphone 6 reports FP6_US: it unlocks and installs as an FP6. A longer name stays refused.
+    // A US Fairphone (Gen. 6) reports FP6_US: it unlocks and installs as an FP6. A longer name stays refused.
     assert.equal(canonical("FP6_US"), "FP6");
     assert.equal(canonical("FP6_USA"), "FP6_USA");
     const us = new FakeDevice();

@@ -13,12 +13,12 @@
 // boot:   the button held while the phone starts, so that it stops in Fastboot Mode.
 // force:  the buttons held to restart a running or stuck phone into Fastboot Mode.
 export const DEVICES = Object.freeze({
-    FP6: Object.freeze({ name: "Fairphone 6", boot: "Volume down", force: "Power and Volume down" }),
+    FP6: Object.freeze({ name: "Fairphone (Gen. 6)", boot: "Volume down", force: "Power and Volume down" }),
 });
 
 export const DEVICES_PAGE = "diamaneos.de/devices";
 
-// Other names a bootloader reports for a device in DEVICES. A US Fairphone 6
+// Other names a bootloader reports for a device in DEVICES. A US Fairphone (Gen. 6)
 // reports FP6_US: the same phone with the same firmware and image sets.
 const BOOTLOADER_NAMES = Object.freeze({ FP6_US: "FP6" });
 
